@@ -1,0 +1,253 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Estrela Interativa com Traçado</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+</head>
+<body class="min-h-screen bg-gray-100 flex flex-col items-center justify-center p-4">
+  <h1 class="text-3xl font-bold text-gray-800 mb-4">Estrela Interativa de 5 Pontas com Traçado</h1>
+  <p class="text-lg text-gray-600 mb-4">Clique nos vértices ou interseções para formar sequências de 3 pontos consecutivos em uma linha! Ganhe ao selecionar 9 pontos.</p>
+  <canvas id="starCanvas" width="400" height="400" class="border-2 border-gray-300 rounded-lg"></canvas>
+  <button id="resetButton" class="mt-4 bg-red-500 text-white px-4 py-2 rounded-md hover:bg-red-600 transition">Reiniciar</button>
+  <div id="message" class="text-lg text-gray-700 mt-4"></div>
+
+  <script>
+    const canvas = document.getElementById('starCanvas');
+    const ctx = canvas.getContext('2d');
+    const messageDiv = document.getElementById('message');
+    const resetButton = document.getElementById('resetButton');
+
+    const centerX = canvas.width / 2;
+    const centerY = canvas.height / 2;
+    const outerRadius = 150;
+    const clickRadius = 15;
+
+    // Função para inicializar os pontos
+    function initializePoints() {
+      const vertices = [];
+      for (let i = 0; i < 5; i++) {
+        const angle = (Math.PI * 2 * i) / 5 - Math.PI / 2;
+        const vx = centerX + outerRadius * Math.cos(angle);
+        const vy = centerY + outerRadius * Math.sin(angle);
+        vertices.push({ x: vx, y: vy, type: 'vertex', id: `V${i + 1}`, clicks: 0 });
+      }
+
+      const segmentIndices = [[0, 2], [2, 4], [4, 1], [1, 3], [3, 0]];
+      const segments = segmentIndices.map(([i, j]) => [vertices[i], vertices[j]]);
+
+      function lineIntersection(p1, p2, p3, p4) {
+        const x1 = p1.x, y1 = p1.y;
+        const x2 = p2.x, y2 = p2.y;
+        const x3 = p3.x, y3 = p3.y;
+        const x4 = p4.x, y4 = p4.y;
+
+        const dx1 = x2 - x1;
+        const dy1 = y2 - y1;
+        const dx2 = x4 - x3;
+        const dy2 = y4 - y3;
+
+        const den = dx1 * dy2 - dy1 * dx2;
+        if (Math.abs(den) < 1e-6) return null;
+
+        const t = ((x3 - x1) * dy2 - (y3 - y1) * dx2) / den;
+        const u = ((x3 - x1) * dy1 - (y3 - y1) * dx1) / den;
+
+        if (t > 0 && t < 1 && u > 0 && u < 1) {
+          const ix = x1 + t * dx1;
+          const iy = y1 + t * dy1;
+          return { x: ix, y: iy, t };
+        }
+        return null;
+      }
+
+      const intersections = [];
+      const linePoints = Array(5).fill().map(() => []);
+      let interId = 1;
+      for (let a = 0; a < 5; a++) {
+        for (let b = a + 1; b < 5; b++) {
+          const [segAStart, segAEnd] = segments[a];
+          const [segBStart, segBEnd] = segments[b];
+          const shared = new Set([segAStart.id, segAEnd.id]).intersection(new Set([segBStart.id, segBEnd.id])).size > 0;
+          if (!shared) {
+            const interA = lineIntersection(segAStart, segAEnd, segBStart, segBEnd);
+            if (interA) {
+              const interPoint = { x: interA.x, y: interA.y, type: 'intersection', id: `I${interId++}`, clicks: 0 };
+              intersections.push(interPoint);
+
+              const interB = lineIntersection(segBStart, segBEnd, segAStart, segAEnd);
+              linePoints[a].push({ t: interA.t, point: interPoint });
+              linePoints[b].push({ t: interB.t, point: interPoint });
+            }
+          }
+        }
+      }
+
+      const lines = [];
+      for (let i = 0; i < 5; i++) {
+        const [start, end] = segments[i];
+        linePoints[i].push({ t: 0, point: start });
+        linePoints[i].push({ t: 1, point: end });
+        linePoints[i].sort((a, b) => a.t - b.t);
+        lines.push({
+          name: `Line ${i + 1}: ${start.id}-${end.id}`,
+          points: linePoints[i].map(entry => entry.point)
+        });
+      }
+
+      return { vertices, intersections, lines };
+    }
+
+    let { vertices, intersections, lines } = initializePoints();
+    let allPoints = [...vertices, ...intersections];
+    let currentSequence = [];
+    let currentLineIndex = -1;
+    let selectedSequences = [];
+    let lastClickedPoint = null;
+
+    function drawStar() {
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+      ctx.strokeStyle = '#1F2937';
+      ctx.lineWidth = 2;
+
+      const segments = lines.map(line => [line.points[0], line.points[line.points.length - 1]]);
+      segments.forEach(([start, end]) => {
+        ctx.beginPath();
+        ctx.moveTo(start.x, start.y);
+        ctx.lineTo(end.x, end.y);
+        ctx.stroke();
+      });
+
+      allPoints.forEach(point => {
+        ctx.beginPath();
+        ctx.arc(point.x, point.y, 8, 0, Math.PI * 2);
+        let fillColor = '#3B82F6'; // Azul padrão
+        if (currentSequence.some(p => p.id === point.id)) {
+          fillColor = '#FBBF24'; // Amarelo para sequência atual
+        } else if (selectedSequences.some(seq => seq[2].id === point.id)) {
+          fillColor = '#34D399'; // Verde para o terceiro ponto de sequências armazenadas
+        }
+        if (point === lastClickedPoint && !selectedSequences.some(seq => seq[2].id === point.id)) {
+          fillColor = '#EF4444'; // Vermelho para último clique, exceto se for terceiro ponto
+        }
+        ctx.fillStyle = fillColor;
+        ctx.fill();
+        ctx.strokeStyle = '#1F2937';
+        ctx.stroke();
+      });
+    }
+
+    function resetGame() {
+      const initialData = initializePoints();
+      vertices = initialData.vertices;
+      intersections = initialData.intersections;
+      lines = initialData.lines;
+      allPoints = [...vertices, ...intersections];
+      currentSequence = [];
+      currentLineIndex = -1;
+      selectedSequences = [];
+      lastClickedPoint = null;
+      messageDiv.textContent = 'Clique em um vértice ou interseção!';
+      drawStar();
+      // Reativar o evento de clique
+      canvas.addEventListener('click', handleClick);
+    }
+
+    function handleClick(event) {
+      const rect = canvas.getBoundingClientRect();
+      const mouseX = event.clientX - rect.left;
+      const mouseY = event.clientY - rect.top;
+
+      let clickedPoint = null;
+      for (const point of allPoints) {
+        const distance = Math.sqrt((mouseX - point.x) ** 2 + (mouseY - point.y) ** 2);
+        if (distance < clickRadius) {
+          clickedPoint = point;
+          break;
+        }
+      }
+
+      if (!clickedPoint) {
+        lastClickedPoint = null;
+        messageDiv.textContent = 'Clique em um vértice ou interseção!';
+        drawStar();
+        return;
+      }
+
+      lastClickedPoint = clickedPoint;
+      clickedPoint.clicks += 1;
+
+      // Verifica se o ponto está selecionado (terceiro ponto de uma sequência armazenada)
+      if (currentSequence.length === 0 && selectedSequences.some(seq => seq[2].id === clickedPoint.id)) {
+        messageDiv.textContent = `Não pode iniciar em um ponto já selecionado: ${clickedPoint.id}`;
+        drawStar();
+        return;
+      }
+
+      if (currentSequence.some(p => p.id === clickedPoint.id)) {
+        messageDiv.textContent = `Não pode clicar no mesmo item durante o traçado: ${clickedPoint.id}`;
+        drawStar();
+        return;
+      }
+
+      if (currentSequence.length === 0) {
+        currentSequence.push(clickedPoint);
+        currentLineIndex = -1;
+        messageDiv.textContent = `Iniciado com ${clickedPoint.id}`;
+      } else if (currentSequence.length === 1) {
+        let foundLine = -1;
+        for (let l = 0; l < lines.length; l++) {
+          const pointIds = lines[l].points.map(p => p.id);
+          const idx1 = pointIds.indexOf(currentSequence[0].id);
+          const idx2 = pointIds.indexOf(clickedPoint.id);
+          if (idx1 !== -1 && idx2 !== -1 && Math.abs(idx1 - idx2) === 1) {
+            foundLine = l;
+            break;
+          }
+        }
+        if (foundLine !== -1) {
+          currentSequence.push(clickedPoint);
+          currentLineIndex = foundLine;
+          messageDiv.textContent = `Adicionado ${clickedPoint.id}`;
+        } else {
+          messageDiv.textContent = `Não é o próximo na linha, iniciando novo com ${clickedPoint.id}`;
+          currentSequence = [clickedPoint];
+          currentLineIndex = -1;
+        }
+      } else {
+        const line = lines[currentLineIndex];
+        const pointIds = line.points.map(p => p.id);
+        const lastIdx = pointIds.indexOf(currentSequence[1].id);
+        const newIdx = pointIds.indexOf(clickedPoint.id);
+        if (newIdx !== -1 && Math.abs(newIdx - lastIdx) === 1) {
+          currentSequence.push(clickedPoint);
+          selectedSequences.push(currentSequence);
+          messageDiv.textContent = `Seleção completa: ${currentSequence.map(p => p.id).join(' -> ')}`;
+          currentSequence = [];
+          currentLineIndex = -1;
+          lastClickedPoint = null; // Impede que o terceiro ponto fique vermelho
+
+          // Verifica condição de vitória
+          if (selectedSequences.length === 9) {
+            messageDiv.textContent = 'Parabéns! Você ganhou ao selecionar 9 pontos!';
+            canvas.removeEventListener('click', handleClick); // Desativa cliques no canvas
+          }
+        } else {
+          messageDiv.textContent = `Não é o próximo na linha, iniciando novo com ${clickedPoint.id}`;
+          currentSequence = [clickedPoint];
+          currentLineIndex = -1;
+        }
+      }
+
+      drawStar();
+    }
+
+    canvas.addEventListener('click', handleClick);
+    resetButton.addEventListener('click', resetGame);
+
+    drawStar();
+    messageDiv.textContent = 'Clique em um vértice ou interseção!';
+  </script>
+</body>
+</html>
