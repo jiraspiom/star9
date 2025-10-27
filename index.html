@@ -175,18 +175,24 @@
         return;
       }
 
-      lastClickedPoint = clickedPoint;
+      // Incrementa cliques apenas para cliques válidos
       clickedPoint.clicks += 1;
+      lastClickedPoint = clickedPoint;
 
-      // Verifica se o ponto está selecionado (terceiro ponto de uma sequência armazenada)
-      if (currentSequence.length === 0 && selectedSequences.some(seq => seq[2].id === clickedPoint.id)) {
-        messageDiv.textContent = `Não pode iniciar em um ponto já selecionado: ${clickedPoint.id}`;
+      // Verifica se o ponto está na sequência atual (não permitido repetir)
+      if (currentSequence.some(p => p.id === clickedPoint.id)) {
+        messageDiv.textContent = `Não pode clicar no mesmo item durante o traçado: ${clickedPoint.id}`;
+        clickedPoint.clicks -= 1; // Reverte o clique inválido
+        lastClickedPoint = null; // Não marca o ponto como último clicado
         drawStar();
         return;
       }
 
-      if (currentSequence.some(p => p.id === clickedPoint.id)) {
-        messageDiv.textContent = `Não pode clicar no mesmo item durante o traçado: ${clickedPoint.id}`;
+      // Verifica se o ponto é verde (proibido apenas para iniciar uma sequência)
+      if (currentSequence.length === 0 && selectedSequences.some(seq => seq[2].id === clickedPoint.id)) {
+        messageDiv.textContent = `Não pode iniciar em um ponto já selecionado: ${clickedPoint.id}`;
+        clickedPoint.clicks -= 1; // Reverte o clique inválido
+        lastClickedPoint = null; // Não marca o ponto como último clicado
         drawStar();
         return;
       }
@@ -212,8 +218,15 @@
           messageDiv.textContent = `Adicionado ${clickedPoint.id}`;
         } else {
           messageDiv.textContent = `Não é o próximo na linha, iniciando novo com ${clickedPoint.id}`;
-          currentSequence = [clickedPoint];
-          currentLineIndex = -1;
+          // Verifica se o novo ponto inicial é verde
+          if (selectedSequences.some(seq => seq[2].id === clickedPoint.id)) {
+            messageDiv.textContent = `Não pode iniciar em um ponto já selecionado: ${clickedPoint.id}`;
+            clickedPoint.clicks -= 1; // Reverte o clique
+            lastClickedPoint = null;
+          } else {
+            currentSequence = [clickedPoint];
+            currentLineIndex = -1;
+          }
         }
       } else {
         const line = lines[currentLineIndex];
@@ -235,8 +248,15 @@
           }
         } else {
           messageDiv.textContent = `Não é o próximo na linha, iniciando novo com ${clickedPoint.id}`;
-          currentSequence = [clickedPoint];
-          currentLineIndex = -1;
+          // Verifica se o novo ponto inicial é verde
+          if (selectedSequences.some(seq => seq[2].id === clickedPoint.id)) {
+            messageDiv.textContent = `Não pode iniciar em um ponto já selecionado: ${clickedPoint.id}`;
+            clickedPoint.clicks -= 1; // Reverte o clique
+            lastClickedPoint = null;
+          } else {
+            currentSequence = [clickedPoint];
+            currentLineIndex = -1;
+          }
         }
       }
 
